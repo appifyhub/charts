@@ -9,10 +9,10 @@ app:
   revisionHistoryLimit: 1
   resources:
     requests:
-      cpu: 250m
+      cpu: 300m
       memory: 1Gi
     limits:
-      cpu: 1500m
+      cpu: 2000m
       memory: 2Gi
   servicePort: 80
   containerPort: 80
