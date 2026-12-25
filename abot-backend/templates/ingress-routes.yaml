@@ -1,0 +1,42 @@
+{{- if and .Values.ingress.enabled .Values.ingress.rateLimit.enabled .Values.ingress.rateLimit.routes }}
+{{- $hosts := concat (list (printf "%s.%s" .Values.ingress.domain.prefix .Values.ingress.domain.base)) (.Values.ingress.extraHosts | default (list)) }}
+{{- $hostClauses := list }}
+{{- range $hosts }}
+{{- $hostClauses = append $hostClauses (printf "Host(`%s`)" .) }}
+{{- end }}
+{{- $hostMatch := join " || " $hostClauses }}
+{{- if gt (len $hostClauses) 1 }}
+{{- $hostMatch = printf "(%s)" $hostMatch }}
+{{- end }}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+
+metadata:
+  name: {{ .Release.Name }}-rate-limited-ingress-route
+
+spec:
+  entryPoints:
+    {{- range splitList "," (index .Values.ingress.annotations "traefik.ingress.kubernetes.io/router.entrypoints" | default "web") }}
+    - {{ trim . }}
+    {{- end }}
+  routes:
+    {{- range $index, $route := .Values.ingress.rateLimit.routes }}
+    {{- if not (or .path .pathRegexp) }}
+    {{- fail "each ingress.rateLimit.routes entry needs a path or a pathRegexp" }}
+    {{- end }}
+    - kind: Rule
+      match: '{{ $hostMatch }}{{ with .method }} && Method(`{{ . }}`){{ end }} && {{ if .pathRegexp }}PathRegexp(`{{ .pathRegexp }}`){{ else }}Path(`{{ .path }}`){{ end }}'
+      priority: {{ if .path }}1001{{ else }}1000{{ end }}
+      middlewares:
+        - name: {{ $.Release.Name }}-rate-limit{{ if hasKey . "average" }}-{{ $index }}{{ end }}
+      services:
+        - name: {{ $.Release.Name }}-service
+          port: {{ $.Values.app.servicePort }}
+    {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    {{- with index .Values.ingress.annotations "traefik.ingress.kubernetes.io/router.tls.certresolver" }}
+    certResolver: {{ . }}
+    {{- end }}
+  {{- end }}
+{{- end }}
